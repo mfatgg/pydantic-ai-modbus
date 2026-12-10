@@ -1,0 +1,42 @@
+# Invented example device: a small 12 V battery system. Not any vendor's map.
+device = "Example 12 V battery system"
+
+[[points]]
+name = "battery_voltage"
+address = 100
+type = "uint16"
+scale = 0.01
+unit = "V"
+description = "Battery terminal voltage"
+valid_min = 8.0
+valid_max = 16.0
+
+[[points]]
+name = "battery_current"
+address = 101
+type = "int16"
+scale = 0.1
+unit = "A"
+description = "Battery current, positive when charging"
+valid_min = -250.0
+valid_max = 250.0
+
+[[points]]
+name = "state_of_charge"
+address = 102
+type = "uint16"
+scale = 0.1
+unit = "%"
+description = "State of charge"
+valid_min = 0.0
+valid_max = 100.0
+
+[[points]]
+name = "energy_charged"
+address = 110
+table = "input"
+type = "uint32"
+scale = 0.001
+unit = "kWh"
+description = "Energy charged since commissioning"
+valid_min = 0.0
