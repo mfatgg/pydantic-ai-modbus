@@ -16,7 +16,7 @@ Python 3.11 or newer. The only dependency is `pydantic-ai-slim`; pick your model
 
 You describe a device once, as a register map. The agent then reads values by name. It never sees register addresses, and it cannot write: this package sends Modbus read requests (function 3 and 4) only.
 
-- **Typed:** `uint16`, `int16`, `uint32`, `int32`, `float32`, with scale, unit and word order per point.
+- **Typed:** `uint16`, `int16`, `uint32`, `int32`, `float32`, with scale, unit and word order per point; after 0.1.0 also `uint8`, `int8`, `bool` and `string`.
 - **Range-checked:** each point can declare the range a real measurement can have. A value outside it comes back as `out_of_range` with a note, so the model does not calculate with `0xFFFF` as if it were 6553.5 %.
 - **Failures are data:** an unreachable device or a device exception comes back as `read_failed` with the reason. A wrong point name comes back as a retry that lists the valid names.
 - **Testable without hardware:** `SimulatedDevice` serves the same register map over real TCP on a local port.
@@ -81,6 +81,8 @@ async with simulated.running() as target:
 | `address` | required | 0 to 65535, zero-based protocol address |
 | `table` | `holding` | `holding` (function 3) or `input` (function 4) |
 | `type` | `uint16` | `uint16`, `int16`, `uint32`, `int32`, `float32` |
+| | | Not yet released: `uint8`, `int8` (value in the low byte of one register), `bool` (one register, not zero means true), `string` (two ASCII characters per register, needs `length`) |
+| `length` | none | Number of registers of a `string`; required there, not allowed elsewhere |
 | `scale` | `1.0` | value = raw × scale |
 | `unit`, `description` | empty | Shown to the model |
 | `word_order` | `big` | `little` if the low word comes first |

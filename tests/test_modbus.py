@@ -266,3 +266,72 @@ def test_from_spec_loads_the_map_from_a_file():
     assert capability.unit_id == 3
     assert ModbusDevice.get_serialization_name() == "ModbusDevice"
     json.dumps(capability.register_map.model_dump())  # the map is plain data
+
+
+# --- strings, flags and 8-bit values ----------------------------------------
+
+
+def test_string_round_trip_and_padding():
+    point = Point(name="serial", address=14, type="string", length=8)
+    assert point.word_count == 8
+    words = encode(point, "ABC123")
+    assert words[:3] == [0x4142, 0x4331, 0x3233] and words[3:] == [0] * 5
+    assert decode(point, words) == "ABC123"
+    # devices also pad with spaces, and may leave rubbish after the first NUL
+    assert decode(point, [0x4142, 0x2020, 0x0000, 0x5858] + [0] * 4) == "AB"
+    with pytest.raises(ValueError, match="longer than"):
+        encode(point, "x" * 17)
+
+
+def test_bool_and_8_bit_values():
+    flag = Point(name="enabled", address=2, type="bool")
+    assert decode(flag, [0]) is False and decode(flag, [1]) is True
+    assert decode(flag, [0xFF00]) is True
+    assert encode(flag, True) == [1]
+    unsigned = Point(name="phases", address=3, type="uint8")
+    signed = Point(name="scale_factor", address=4, type="int8")
+    assert decode(unsigned, [0x00FE]) == 254
+    assert decode(signed, [0x00FE]) == -2
+    assert decode(signed, [0xAB7F]) == 127  # the high byte is ignored
+    assert encode(signed, -2) == [0x00FE]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"name": "a", "address": 0, "type": "string"},  # no length
+        {"name": "a", "address": 0, "type": "uint16", "length": 2},
+        {"name": "a", "address": 0, "type": "string", "length": 2, "scale": 0.1},
+        {"name": "a", "address": 0, "type": "bool", "valid_max": 1.0},
+        {"name": "a", "address": 65530, "type": "string", "length": 8},
+    ],
+)
+def test_string_and_bool_point_validation(bad):
+    with pytest.raises(ValidationError):
+        Point(**bad)
+
+
+def test_text_and_flags_from_simulated_device():
+    register_map = RegisterMap(
+        device="t",
+        points=(
+            Point(name="serial", address=14, type="string", length=8),
+            Point(name="enabled", address=2, type="bool"),
+            Point(name="sf", address=3, type="int8"),
+        ),
+    )
+
+    async def run() -> None:
+        device = SimulatedDevice(register_map)
+        device.set("serial", "SN-0042")
+        device.set("enabled", True)
+        device.set("sf", -3)
+        async with device.running() as target:
+            serial = await read_point(target, register_map.get("serial"))
+            enabled = await read_point(target, register_map.get("enabled"))
+            factor = await read_point(target, register_map.get("sf"))
+            assert (serial.value, serial.status) == ("SN-0042", "ok")
+            assert enabled.value is True
+            assert factor.value == -3
+
+    asyncio.run(run())
