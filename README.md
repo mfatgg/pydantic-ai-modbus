@@ -2,7 +2,7 @@
 
 Read-only, typed and range-checked Modbus TCP access for [Pydantic AI](https://github.com/pydantic/pydantic-ai) agents, with a simulated device for tests.
 
-**Status: 0.1.0, a first small version.** Tested against the built-in simulated device and against the server of pymodbus 3.16, an independent implementation. Not yet tried on real hardware or with a real model.
+**Status: 0.2.0, still small.** Tested against the built-in simulated device and against the server of pymodbus 3.16, an independent implementation. Not yet tried on real hardware or with a real model.
 
 ## Install
 
@@ -16,7 +16,7 @@ Python 3.11 or newer. The only dependency is `pydantic-ai-slim`; pick your model
 
 You describe a device once, as a register map. The agent then reads values by name. It never sees register addresses, and it cannot write: this package sends Modbus read requests (function 3 and 4) only.
 
-- **Typed:** `uint16`, `int16`, `uint32`, `int32`, `float32`, with scale, unit and word order per point; after 0.1.0 also `uint8`, `int8`, `bool` and `string`.
+- **Typed:** `uint16`, `int16`, `uint32`, `int32`, `float32`, with scale, unit and word order per point; since 0.2.0 also `uint8`, `int8`, `bool` and `string`.
 - **Range-checked:** each point can declare the range a real measurement can have. A value outside it comes back as `out_of_range` with a note, so the model does not calculate with `0xFFFF` as if it were 6553.5 %.
 - **Failures are data:** an unreachable device or a device exception comes back as `read_failed` with the reason. A wrong point name comes back as a retry that lists the valid names.
 - **Testable without hardware:** `SimulatedDevice` serves the same register map over real TCP on a local port.
@@ -81,12 +81,15 @@ async with simulated.running() as target:
 | `address` | required | 0 to 65535, zero-based protocol address |
 | `table` | `holding` | `holding` (function 3) or `input` (function 4) |
 | `type` | `uint16` | `uint16`, `int16`, `uint32`, `int32`, `float32` |
-| | | Not yet released: `uint8`, `int8` (value in the low byte of one register), `bool` (one register, not zero means true), `string` (two ASCII characters per register, needs `length`) |
+| | | Since 0.2.0: `uint8`, `int8` (value in the low byte of one register, high byte ignored), `bool` (one register, not zero means true), `string` (two ASCII characters per register, high byte first, ends at the first NUL, trailing spaces removed; needs `length`) |
 | `length` | none | Number of registers of a `string`; required there, not allowed elsewhere |
+
 | `scale` | `1.0` | value = raw × scale |
 | `unit`, `description` | empty | Shown to the model |
 | `word_order` | `big` | `little` if the low word comes first |
 | `valid_min`, `valid_max` | none | Range of a plausible measurement |
+
+`scale`, `valid_min` and `valid_max` do not apply to `bool` and `string`. A reading's `value` is a number, `true`/`false` or text, depending on the point's type (0.1.0: always a number).
 
 Unknown fields are rejected, so a typing error in the map fails at load time.
 

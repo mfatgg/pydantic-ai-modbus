@@ -157,7 +157,11 @@ def encode(point: Point, value: Value) -> list[int]:
     if point.type == "bool":
         return [1 if value else 0]
     if point.type in ("uint8", "int8"):
-        return [round(float(value) / point.scale) & 0xFF]
+        number = round(float(value) / point.scale)
+        low, high = (0, 255) if point.type == "uint8" else (-128, 127)
+        if not low <= number <= high:
+            raise ValueError(f"{point.name}: {number} does not fit {point.type}")
+        return [number & 0xFF]
     number = float(value) / point.scale
     if point.type != "float32":
         number = round(number)
