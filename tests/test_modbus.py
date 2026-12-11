@@ -294,6 +294,10 @@ def test_bool_and_8_bit_values():
     assert decode(signed, [0x00FE]) == -2
     assert decode(signed, [0xAB7F]) == 127  # the high byte is ignored
     assert encode(signed, -2) == [0x00FE]
+    with pytest.raises(ValueError, match="does not fit"):
+        encode(unsigned, 256)
+    with pytest.raises(ValueError, match="does not fit"):
+        encode(signed, -129)
 
 
 @pytest.mark.parametrize(
@@ -335,3 +339,28 @@ def test_text_and_flags_from_simulated_device():
             assert factor.value == -3
 
     asyncio.run(run())
+
+
+def test_agent_tool_result_carries_text_and_flags():
+    register_map = RegisterMap(
+        device="t",
+        points=(
+            Point(name="serial", address=14, type="string", length=8),
+            Point(name="enabled", address=2, type="bool"),
+        ),
+    )
+
+    async def run() -> list[dict]:
+        device = SimulatedDevice(register_map)
+        device.set("serial", "SN-0042")
+        device.set("enabled", False)
+        async with device.running() as target:
+            capability = ModbusDevice(register_map, host=target.host, port=target.port)
+            tool = capability.get_toolset().tools["read_points"].function
+            return await tool(["serial", "enabled"])
+
+    results = asyncio.run(run())
+    assert json.loads(json.dumps(results)) == [
+        {"name": "serial", "value": "SN-0042", "unit": "", "status": "ok"},
+        {"name": "enabled", "value": False, "unit": "", "status": "ok"},
+    ]

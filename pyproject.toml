@@ -1,6 +1,6 @@
 [project]
 name = "pydantic-ai-modbus"
-version = "0.1.0"
+version = "0.2.0"
 description = "Read-only, typed and range-checked Modbus TCP access for Pydantic AI agents, with a simulated device for tests"
 readme = "README.md"
 requires-python = ">=3.11"
