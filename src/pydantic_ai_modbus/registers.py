@@ -12,7 +12,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-DataType = Literal["uint16", "int16", "uint32", "int32", "float32"]
+DataType = Literal[
+    "uint16", "int16", "uint32", "int32", "float32", "uint8", "int8", "bool", "string"
+]
+Value = float | bool | str
 Table = Literal["holding", "input"]
 
 _FORMATS: dict[str, str] = {
@@ -22,6 +25,9 @@ _FORMATS: dict[str, str] = {
     "int32": ">i",
     "float32": ">f",
 }
+# One register each; the value sits in the low byte (uint8, int8) or is a flag.
+_ONE_WORD = ("uint8", "int8", "bool")
+_NOT_NUMERIC = ("bool", "string")
 
 
 class Point(BaseModel):
@@ -37,17 +43,33 @@ class Point(BaseModel):
     unit: str = ""
     description: str = ""
     word_order: Literal["big", "little"] = "big"
+    length: int | None = Field(default=None, ge=1, le=125)
     valid_min: float | None = None
     valid_max: float | None = None
 
     @property
     def word_count(self) -> int:
+        if self.type == "string":
+            assert self.length is not None
+            return self.length
+        if self.type in _ONE_WORD:
+            return 1
         return struct.calcsize(_FORMATS[self.type]) // 2
 
     @model_validator(mode="after")
     def _check(self) -> Point:
         if self.scale == 0:
             raise ValueError(f"{self.name}: scale must not be 0")
+        if (self.type == "string") != (self.length is not None):
+            raise ValueError(
+                f"{self.name}: length (in registers) is for type string, and required there"
+            )
+        if self.type in _NOT_NUMERIC and (
+            self.scale != 1.0 or self.valid_min is not None or self.valid_max is not None
+        ):
+            raise ValueError(
+                f"{self.name}: scale and valid range do not apply to type {self.type}"
+            )
         if self.address + self.word_count - 1 > 0xFFFF:
             raise ValueError(f"{self.name}: runs past address 65535")
         if (
@@ -89,7 +111,7 @@ class Reading(BaseModel):
     """A decoded value with the verdict of the range check."""
 
     name: str
-    value: float
+    value: Value
     unit: str
     status: Literal["ok", "out_of_range"]
     note: str = ""
@@ -101,21 +123,42 @@ def load_map(path: str | Path) -> RegisterMap:
         return RegisterMap.model_validate(tomllib.load(handle))
 
 
-def decode(point: Point, words: list[int]) -> float:
-    """Turn the raw 16-bit words of a point into its scaled value."""
+def decode(point: Point, words: list[int]) -> Value:
+    """Turn the raw 16-bit words of a point into its value (scaled if numeric)."""
     if len(words) != point.word_count:
         raise ValueError(
             f"{point.name}: expected {point.word_count} words, got {len(words)}"
         )
+    if point.type == "string":
+        # Two characters per register, high byte first; padded with NUL or spaces.
+        raw = b"".join(struct.pack(">H", word) for word in words)
+        return raw.split(b"\x00", 1)[0].decode("ascii", errors="replace").rstrip()
+    if point.type == "bool":
+        return words[0] != 0
+    if point.type == "uint8":
+        return (words[0] & 0xFF) * point.scale
+    if point.type == "int8":
+        low = words[0] & 0xFF
+        return (low - 256 if low > 127 else low) * point.scale
     ordered = words if point.word_order == "big" else list(reversed(words))
     raw = b"".join(struct.pack(">H", word) for word in ordered)
     (number,) = struct.unpack(_FORMATS[point.type], raw)
     return number * point.scale
 
 
-def encode(point: Point, value: float) -> list[int]:
+def encode(point: Point, value: Value) -> list[int]:
     """Inverse of `decode`; used by the simulated device and by tests."""
-    number = value / point.scale
+    if point.type == "string":
+        raw = str(value).encode("ascii")
+        if len(raw) > 2 * point.word_count:
+            raise ValueError(f"{point.name}: text longer than {2 * point.word_count} bytes")
+        raw = raw.ljust(2 * point.word_count, b"\x00")
+        return [int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2)]
+    if point.type == "bool":
+        return [1 if value else 0]
+    if point.type in ("uint8", "int8"):
+        return [round(float(value) / point.scale) & 0xFF]
+    number = float(value) / point.scale
     if point.type != "float32":
         number = round(number)
     raw = struct.pack(_FORMATS[point.type], number)
@@ -123,8 +166,10 @@ def encode(point: Point, value: float) -> list[int]:
     return words if point.word_order == "big" else list(reversed(words))
 
 
-def judge(point: Point, value: float) -> Reading:
+def judge(point: Point, value: Value) -> Reading:
     """Range check: a value outside the declared range is flagged, never hidden."""
+    if isinstance(value, (bool, str)):
+        return Reading(name=point.name, value=value, unit=point.unit, status="ok")
     low, high = point.valid_min, point.valid_max
     too_low = low is not None and value < low
     too_high = high is not None and value > high

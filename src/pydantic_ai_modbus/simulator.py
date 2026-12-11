@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
 from .modbus_tcp import READ_FUNCTIONS, Target
-from .registers import RegisterMap, encode
+from .registers import RegisterMap, Value, encode
 
 
 class SimulatedDevice:
@@ -23,9 +23,9 @@ class SimulatedDevice:
         self.unit_id = unit_id
         self._words: dict[tuple[str, int], int] = {}
         for point in register_map.points:
-            self.set(point.name, 0)
+            self.set(point.name, "" if point.type == "string" else 0)
 
-    def set(self, name: str, value: float) -> None:
+    def set(self, name: str, value: Value) -> None:
         point = self.register_map.get(name)
         if point is None:
             raise KeyError(name)
