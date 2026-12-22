@@ -4,6 +4,8 @@ Read-only, typed and range-checked Modbus TCP access for [Pydantic AI](https://g
 
 **Status: 0.2.0, still small.** Tested against the built-in simulated device and against the server of pymodbus 3.16, an independent implementation. Not yet tried on real hardware or with a real model.
 
+Used in [An agent read 616 Modbus registers from PDFs](https://asknau.com/en/tech-blog/2026/12/12/modbus-register-documents/) to read an extracted register list back from a simulated device.
+
 ## Install
 
 ```bash
